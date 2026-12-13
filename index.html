@@ -72,8 +72,8 @@ function bn(n){return Number(n).toLocaleString('bn-BD',{maximumFractionDigits:2}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function nm(u){return U[u]?esc(U[u].name):'?'}
 function users(){return Object.keys(U).map(function(k){return{id:k,name:U[k].name}}).sort(function(a,b){return a.name.localeCompare(b.name,'bn')})}
-function mealsOf(u){var s=0;for(var d in M){if(M[d][u])s+=M[d][u]}return s}
-function cnt(u,d){var x=M[d];return x&&x[u]!=null?x[u]:null}
+function mealsOf(u){var s=0;for(var d in M){['l','d'].forEach(function(t){s+=M[d][u+'_'+t]||0})}return s}
+function cnt(u,d,t){var x=M[d],k=u+'_'+t;return x&&x[k]!=null?x[k]:null}
 function cut(){return cfg&&cfg.lockedBefore||''}
 function msg(e){var c=e&&e.code||'';return c.indexOf('permission')>=0?'অনুমতি নেই (কোড ভুল বা সময় পার হয়ে গেছে)':c.indexOf('wrong-password')>=0||c.indexOf('invalid-credential')>=0?'ইমেইল বা পাসওয়ার্ড ভুল':c.indexOf('email-already')>=0?'এই ইমেইলে অ্যাকাউন্ট আছে, লগইন করুন':c.indexOf('weak')>=0?'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের দিন':c.indexOf('network')>=0?'ইন্টারনেট নেই':'কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন'}
 function stop(){unsubs.forEach(function(f){f()});unsubs=[]}
@@ -96,10 +96,10 @@ function start(){
   state='app';tab=isM?'hisab':'today';
   var fail=function(e){err=msg(e);state='fail';render()};
   unsubs.push(db.doc('config/main').onSnapshot(function(s){cfg=s.data();render()},fail));
-  unsubs.push(db.collection('users').onSnapshot(function(s){U={};s.forEach(function(d){U[d.id]=d.data()});render()},fail));
+  if(isM)unsubs.push(db.collection('users').onSnapshot(function(s){U={};s.forEach(function(d){U[d.id]=d.data()});render()},fail));
   watchMonth();
-  unsubs.push(db.collection('bazar').onSnapshot(function(s){B={};s.forEach(function(d){B[d.id]=d.data()});render()},fail));
-  unsubs.push(db.collection('deposits').onSnapshot(function(s){D={};s.forEach(function(d){D[d.id]=d.data()});render()},fail));
+  if(isM)unsubs.push(db.collection('bazar').onSnapshot(function(s){B={};s.forEach(function(d){B[d.id]=d.data()});render()},fail));
+  unsubs.push((isM?db.collection('deposits'):db.collection('deposits').where('uid','==',me.uid)).onSnapshot(function(s){D={};s.forEach(function(d){D[d.id]=d.data()});render()},fail));
 }
 var mUnsub=null;
 function watchMonth(){
@@ -108,7 +108,7 @@ function watchMonth(){
   unsubs.push(function(){if(mUnsub){mUnsub();mUnsub=null}});
 }
 function setMon(v){if(!v)return;mon=v;watchMonth()}
-function tabs(){return isM?[['hisab','📊 হিসাব'],['meal','🍽️ মিল'],['bazar','🛒 বাজার'],['jama','💰 জমা'],['mem','👥 সদস্য']]:[['today','🍽️ আজ'],['hisab','📊 হিসাব'],['jama','💰 জমা']]}
+function tabs(){return isM?[['hisab','📊 হিসাব'],['meal','🍽️ মিল'],['bazar','🛒 বাজার'],['jama','💰 জমা'],['mem','👥 সদস্য']]:[['today','🍽️ আজ'],['jama','💰 আমার জমা']]}
 function go(t){tab=t;q='';render()}
 function render(){
   var v=document.getElementById('v'),top=document.getElementById('top');
@@ -132,14 +132,13 @@ function render(){
 function srch(){return '<input id="qq" placeholder="🔍 নাম খুঁজুন" value="'+esc(q)+'" oninput="q=this.value;render()">'}
 function filt(a){var s=q.trim().toLowerCase();return s?a.filter(function(m){return m.name.toLowerCase().indexOf(s)>=0}):a}
 function vToday(){
-  var c=cnt(me.uid,today),locked=today<cut();
-  return '<div class="card"><b>'+esc(prof&&prof.name)+'</b>, আজ ('+today+') মিল খাবেন?<div class="yn"><button class="yes'+(c>0?' on':'')+'" onclick="setMeal(\''+today+'\',1)">✅ খাব</button><button class="no'+(c===0?' on':'')+'" onclick="setMeal(\''+today+'\',0)">❌ খাব না</button></div><p class="mu">'+(locked?'আজকের মিল বদলানো বন্ধ করা হয়েছে':c==null?'এখনো জানাননি':'আপনার উত্তর সেভ হয়েছে। সময় থাকতে বদলানো যাবে।')+'</p><p class="err">'+esc(err)+'</p></div>'+
-  '<div class="card">এ মাসে আপনার মিল: <b>'+bn(mealsOf(me.uid))+'</b></div>'+
-  '<div class="card"><b>আজ কয়জন খাচ্ছে:</b> '+bn(users().filter(function(u){return cnt(u.id,today)>0}).length)+' জন</div>'}
+  var locked=today<cut(),tot=Object.keys(M[today]||{}).reduce(function(s,k){return s+(M[today][k]||0)},0);
+  function box(t,l){var c=cnt(me.uid,today,t);return '<div class="card"><b>'+l+'</b><div class="yn"><button class="yes'+(c>0?' on':'')+'" onclick="setMeal(\''+today+'\',\''+t+'\',1)">✅ খাব</button><button class="no'+(c===0?' on':'')+'" onclick="setMeal(\''+today+'\',\''+t+'\',0)">❌ খাব না</button></div><p class="mu">'+(c==null?'এখনো জানাননি':'সেভ হয়েছে, সময় থাকতে বদলানো যাবে')+'</p></div>'}
+  return '<div class="card"><b>'+esc(prof&&prof.name)+'</b>, আজকের ('+today+') মিল জানান'+(locked?'<p class="mu">আজকের মিল বদলানো বন্ধ করা হয়েছে</p>':'')+'<p class="err">'+esc(err)+'</p></div>'+box('l','🌞 দুপুরের মিল')+box('d','🌙 রাতের মিল')+'<div class="card">এ মাসে আপনার মিল: <b>'+bn(mealsOf(me.uid))+'</b></div><div class="card"><b>আজ মোট মিল:</b> '+bn(tot)+'</div>'}
 function vMeal(){
   var L=filt(users());
-  return '<div class="card"><div class="row"><span class="mu">তারিখ:</span><input type="date" value="'+mealDate+'" onchange="mealDate=this.value;render()"></div>'+srch()+'<p class="mu">মোট: '+bn(users().reduce(function(s,u){return s+(cnt(u.id,mealDate)||0)},0))+' মিল</p><p class="err">'+esc(err)+'</p>'+
-  L.map(function(m){var c=cnt(m.id,mealDate)||0;return '<div class="li"><span>'+esc(m.name)+'</span><div class="st"><button onclick="bump(\''+m.id+'\',-1)">−</button><b>'+bn(c)+'</b><button onclick="bump(\''+m.id+'\',1)">+</button></div></div>'}).join('')+'</div>'}
+  return '<div class="card"><div class="row"><span class="mu">তারিখ:</span><input type="date" value="'+mealDate+'" onchange="mealDate=this.value;render()"></div>'+srch()+'<p class="mu">মোট: '+bn(Object.keys(M[mealDate]||{}).reduce(function(s,k){return s+(M[mealDate][k]||0)},0))+' মিল</p><p class="err">'+esc(err)+'</p>'+
+  L.map(function(m){function st(t,l){var c=cnt(m.id,mealDate,t)||0;return '<div class="st"><span class="mu">'+l+'</span><button onclick="bump(\''+m.id+'\',\''+t+'\',-1)">−</button><b>'+bn(c)+'</b><button onclick="bump(\''+m.id+'\',\''+t+'\',1)">+</button></div>'}return '<div class="li"><span>'+esc(m.name)+'</span><div>'+st('l','দুপুর')+st('d','রাত')+'</div></div>'}).join('')+'</div>'}
 function opts(){return users().map(function(m){return '<option value="'+m.id+'">'+esc(m.name)+'</option>'}).join('')}
 function lst(O,key){return Object.keys(O).map(function(k){var d=O[k];d.id=k;return d}).filter(function(d){return d.date.slice(0,7)==mon}).sort(function(a,b){return b.date<a.date?-1:1})}
 function vBazar(){
@@ -149,7 +148,7 @@ function vBazar(){
 function vJama(){
   var L=lst(D);
   return (isM?'<div class="card"><div class="row"><input id="dd" type="date" value="'+today+'"><select id="dm">'+opts()+'</select></div><div class="row"><input id="da" type="number" placeholder="জমার পরিমাণ (টাকা)" inputmode="decimal"><button class="btn" onclick="addD()">যোগ</button></div><p class="err">'+esc(err)+'</p></div>':'')+
-  '<div class="card">'+srch()+(L.length?L.filter(function(d){var s=q.trim().toLowerCase();return !s||(U[d.uid]&&U[d.uid].name.toLowerCase().indexOf(s)>=0)}).map(function(b){return '<div class="li"><div>'+nm(b.uid)+'<div class="mu">'+b.date+'</div></div><div><b>৳'+bn(b.amt)+'</b>'+(isM?'<button class="x" onclick="del(\'deposits\',\''+b.id+'\')">✕</button>':'')+'</div></div>'}).join(''):'<div class="e">এই মাসে জমা নেই</div>')+'</div>'}
+  '<div class="card">'+(isM?srch():'<p class="mu">এ মাসে মোট জমা: <b>৳'+bn(L.reduce(function(s,d){return s+d.amt},0))+'</b></p>')+(L.length?L.filter(function(d){var s=q.trim().toLowerCase();return !s||!isM||(U[d.uid]&&U[d.uid].name.toLowerCase().indexOf(s)>=0)}).map(function(b){return '<div class="li"><div>'+(isM?nm(b.uid):'জমা')+'<div class="mu">'+b.date+'</div></div><div><b>৳'+bn(b.amt)+'</b>'+(isM?'<button class="x" onclick="del(\'deposits\',\''+b.id+'\')">✕</button>':'')+'</div></div>'}).join(''):'<div class="e">এই মাসে জমা নেই</div>')+'</div>'}
 function vMem(){
   var L=filt(users());
   return '<div class="card"><b>জয়েন কোড বদলান</b><div class="row" style="margin-top:8px"><input id="nc" placeholder="নতুন কোড"><button class="btn" onclick="newCode()">সেভ</button></div><div class="row"><span class="mu">মিল লক:</span><button class="btn g" onclick="lock(\''+today+'\')">আজকের আগের মিল লক করুন</button></div><div class="row"><button class="btn g" onclick="lock(\'\')">লক খুলুন</button></div><p class="mu">বর্তমান লক: '+(cut()||'নেই')+'</p><p class="err">'+esc(err)+'</p></div>'+
@@ -160,9 +159,9 @@ function vHisab(){
   us.forEach(function(u){tm+=mealsOf(u.id)});
   var rate=tm?tb/tm:0,dep={};
   Object.keys(D).forEach(function(k){var d=D[k];if(d.date.slice(0,7)==mon)dep[d.uid]=(dep[d.uid]||0)+d.amt});
-  var L=filt(us);if(!isM&&!q)L=us.filter(function(u){return u.id==me.uid}).concat(us.filter(function(u){return u.id!=me.uid}));
+  var L=filt(us);
   return '<div class="card"><div class="big"><div><span class="mu">মোট বাজার</span><b>৳'+bn(tb)+'</b></div><div><span class="mu">মোট মিল</span><b>'+bn(tm)+'</b></div><div><span class="mu">মিল রেট</span><b>৳'+bn(rate)+'</b></div></div></div><div class="card">'+srch()+'<div class="sc"><table><tr><th>নাম</th><th>মিল</th><th>খরচ</th><th>জমা</th><th>বাকি/ফেরত</th></tr>'+
-  L.map(function(m){var ml=mealsOf(m.id),c=ml*rate,d=dep[m.id]||0,bl=d-c;return '<tr'+(m.id==me.uid?' style="font-weight:700"':'')+'><td>'+esc(m.name)+'</td><td>'+bn(ml)+'</td><td>'+bn(c)+'</td><td>'+bn(d)+'</td><td class="'+(bl>=0?'p':'n')+'">'+(bl>=0?'+':'−')+bn(Math.abs(bl))+'</td></tr>'}).join('')+'</table></div><p class="mu">সবুজ = ফেরত পাবে, লাল = দিতে হবে। মিল রেট = মোট বাজার ÷ মোট মিল।</p></div>'}
+  L.map(function(m){var ml=mealsOf(m.id),c=ml*rate,d=dep[m.id]||0,bl=d-c;return '<tr><td>'+esc(m.name)+'</td><td>'+bn(ml)+'</td><td>'+bn(c)+'</td><td>'+bn(d)+'</td><td class="'+(bl>=0?'p':'n')+'">'+(bl>=0?'+':'−')+bn(Math.abs(bl))+'</td></tr>'}).join('')+'</table></div><p class="mu">সবুজ = ফেরত পাবে, লাল = দিতে হবে। মিল রেট = মোট বাজার ÷ মোট মিল।</p></div>'}
 function fail(e){err=msg(e);render()}
 function val(i){var e=document.getElementById(i);return e?e.value.trim():''}
 function login(){err='';auth.signInWithEmailAndPassword(val('em'),val('pw')).catch(fail)}
@@ -180,8 +179,8 @@ async function join(){
   var n=val('nm'),c=val('cd');if(!n||!c){err='নাম ও কোড দিন';render();return}
   try{await db.doc('users/'+me.uid).set({name:n,code:c});location.reload()}catch(e){fail(e)}
 }
-function setMeal(d,c){err='';db.doc('meals/'+d).set((function(){var o={};o[me.uid]=c;return o})(),{merge:true}).catch(fail)}
-function bump(u,d){err='';var c=Math.max(0,Math.min(2,(cnt(u,mealDate)||0)+d)),o={};o[u]=c;db.doc('meals/'+mealDate).set(o,{merge:true}).catch(fail)}
+function setMeal(d,t,c){err='';var o={};o[me.uid+'_'+t]=c;db.doc('meals/'+d).set(o,{merge:true}).catch(fail)}
+function bump(u,t,d){err='';var c=Math.max(0,Math.min(2,(cnt(u,mealDate,t)||0)+d)),o={};o[u+'_'+t]=c;db.doc('meals/'+mealDate).set(o,{merge:true}).catch(fail)}
 function addB(){var a=parseFloat(val('ba')),u=val('bm');if(!(a>0)||!u)return;err='';db.collection('bazar').add({date:val('bd')||today,uid:u,amt:a,note:val('bt')}).catch(fail)}
 function addD(){var a=parseFloat(val('da')),u=val('dm');if(!(a>0)||!u)return;err='';db.collection('deposits').add({date:val('dd')||today,uid:u,amt:a}).catch(fail)}
 function del(c,i){db.collection(c).doc(i).delete().catch(fail)}
